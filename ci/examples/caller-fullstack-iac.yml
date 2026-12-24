@@ -1,0 +1,74 @@
+# Example caller for a full-stack Python + OpenTofu + Shell + Container repository.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tofu:
+    uses: your-org/ci-kit/.github/workflows/reusable-tofu-ci.yml@<40-char-commit-sha> # v1.0.0
+    permissions:
+      contents: read
+    with:
+      directories: "infra/stacks/00-foundation"
+      policy-directories: "infra/policies"
+      test: true
+
+  python:
+    uses: your-org/ci-kit/.github/workflows/reusable-python-ci.yml@<40-char-commit-sha> # v1.0.0
+    permissions:
+      contents: read
+    with:
+      python-versions: '["3.14"]'
+      docker-build: true
+      dockerfile: "Dockerfile"
+
+  shell:
+    uses: your-org/ci-kit/.github/workflows/reusable-shell-ci.yml@<40-char-commit-sha> # v1.0.0
+    permissions:
+      contents: read
+    with:
+      paths: "."
+
+  security:
+    uses: your-org/ci-kit/.github/workflows/reusable-security-ci.yml@<40-char-commit-sha> # v1.0.0
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      advanced-security: "auto"
+      semgrep: true
+
+  ci-green:
+    name: CI green
+    if: always()
+    needs: [tofu, python, shell, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: results-receiver.actions.githubusercontent.com:443
+          disable-sudo: true
+          disable-telemetry: true
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || { echo "a needed job finished as: $r"; exit 1; }
+          done
