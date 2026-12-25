@@ -1,0 +1,76 @@
+name: Doppler OIDC secrets
+description: Fetch Doppler CI secrets via GitHub OIDC (preferred) or Service Token fallback, gated to trusted refs only.
+
+inputs:
+  project:
+    description: Doppler project slug.
+    required: false
+    default: ""
+  config:
+    description: Doppler config slug (e.g. `ci`).
+    required: false
+    default: ""
+  identity-id:
+    description: Doppler Service Account Identity UUID for OIDC (store in repo vars, not secrets).
+    required: false
+    default: ""
+  token:
+    description: Optional Doppler Service Token fallback when identity-id is unset.
+    required: false
+    default: ""
+  required:
+    description: Fail when no auth method is configured on a trusted ref ('true' or 'false').
+    required: false
+    default: "false"
+  trusted-refs-only:
+    description: Fetch only on default branch, verified vN.N.N tag, or schedule ('true' or 'false').
+    required: false
+    default: "true"
+
+outputs:
+  mode:
+    description: Authentication mode taken (`oidc`, `token`, or `none`).
+    value: ${{ steps.mode.outputs.mode }}
+  untrusted-tag:
+    description: "`true` when a tag ref was denied secrets by the trusted-ref gate."
+    value: ${{ steps.mode.outputs.untrusted-tag }}
+
+runs:
+  using: composite
+  steps:
+    - name: Decide Doppler auth mode
+      id: mode
+      shell: bash
+      env:
+        IDENTITY_ID: ${{ inputs.identity-id }}
+        TOKEN: ${{ inputs.token }}
+        PROJECT: ${{ inputs.project }}
+        CONFIG: ${{ inputs.config }}
+        REQUIRED: ${{ inputs.required }}
+        TRUSTED_ONLY: ${{ inputs.trusted-refs-only }}
+        IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        EVENT: ${{ github.event_name }}
+        REF: ${{ github.ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        bash "${ACTION_PATH}/../../../ci/scripts/doppler_gate.sh"
+
+    - name: Fetch Doppler secrets via OIDC
+      if: steps.mode.outputs.mode == 'oidc'
+      uses: dopplerhq/secrets-fetch-action@b2b4eeeab4991d60546bcba16f46a189eda9e764 # v2.0.1
+      with:
+        auth-method: oidc
+        doppler-identity-id: ${{ inputs.identity-id }}
+        doppler-project: ${{ inputs.project }}
+        doppler-config: ${{ inputs.config }}
+        inject-env-vars: true
+
+    - name: Fetch Doppler secrets via Service Token
+      if: steps.mode.outputs.mode == 'token'
+      uses: dopplerhq/secrets-fetch-action@b2b4eeeab4991d60546bcba16f46a189eda9e764 # v2.0.1
+      with:
+        doppler-token: ${{ inputs.token }}
+        doppler-project: ${{ inputs.project }}
+        doppler-config: ${{ inputs.config }}
+        inject-env-vars: true

@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# Secret scan of staged changes before a commit is created (macOS arm64 / x86_64).
+#
+# Enable once per clone:
+#   git config core.hooksPath .githooks
+#
+# Pins the exact gitleaks version and SHA-256 digests from ci/pins.json
+# (enforced by tests/test_ci_contracts.py). Only the verified tarball is cached
+# in ~/.cache/ci-kit/gitleaks/<version>/; each run re-verifies the SHA-256 and
+# extracts a fresh binary into a private 0700 temp directory.
+#
+# Overrides (for tests): CI_KIT_CACHE_DIR, CI_KIT_GITLEAKS_URL.
+set -euo pipefail
+umask 077
+
+GITLEAKS_VERSION="8.30.1"
+GITLEAKS_DARWIN_ARM64_SHA256="b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
+GITLEAKS_DARWIN_X64_SHA256="dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"
+
+warn() { echo "pre-commit: $*" >&2; }
+
+os_name=$(uname -s)
+arch_name=$(uname -m)
+
+case "${os_name}-${arch_name}" in
+  Darwin-arm64)
+    asset="gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz"
+    expected_sha256="$GITLEAKS_DARWIN_ARM64_SHA256"
+    ;;
+  Darwin-x86_64)
+    asset="gitleaks_${GITLEAKS_VERSION}_darwin_x64.tar.gz"
+    expected_sha256="$GITLEAKS_DARWIN_X64_SHA256"
+    ;;
+  *)
+    warn "pre-commit hook is currently configured for macOS (arm64/x86_64); skipped on ${os_name} ${arch_name}. CI and push protection still run."
+    exit 0
+    ;;
+esac
+
+sha_ok() {
+  local file=$1
+  local digest
+  if command -v shasum >/dev/null 2>&1; then
+    digest=$(shasum -a 256 -- "$file" | awk '{print $1}') || return 1
+  elif command -v sha256sum >/dev/null 2>&1; then
+    digest=$(sha256sum -- "$file" | awk '{print $1}') || return 1
+  else
+    warn "neither shasum nor sha256sum found; cannot verify gitleaks archive. Commit refused."
+    return 1
+  fi
+  [ "$digest" = "$expected_sha256" ]
+}
+
+cache_base="${CI_KIT_CACHE_DIR:-$HOME/.cache/ci-kit}"
+case "$cache_base" in
+  /*) ;;
+  *) cache_base="$PWD/$cache_base" ;;
+esac
+cache_dir="${cache_base%/}/gitleaks/${GITLEAKS_VERSION}"
+tarball="${cache_dir}/${asset}"
+base_url="${CI_KIT_GITLEAKS_URL:-https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}}"
+
+mkdir -p -m 0700 "$cache_dir"
+if [ -L "$cache_dir" ] || [ ! -d "$cache_dir" ]; then
+  warn "unsafe gitleaks cache directory (${cache_dir}). Commit refused."
+  exit 1
+fi
+
+runtime=""
+download=""
+cleanup() {
+  [ -n "$download" ] && rm -rf -- "$download"
+  [ -n "$runtime" ] && rm -rf -- "$runtime"
+}
+trap cleanup EXIT
+
+if [ ! -e "$tarball" ] && [ ! -L "$tarball" ]; then
+  download=$(mktemp -d "${cache_dir}/download.XXXXXX")
+  chmod 0700 "$download"
+  part="${download}/${asset}"
+  if ! curl --disable -sSfL --proto '=https,file' --tlsv1.2 --max-time 120 -o "$part" "${base_url}/${asset}" 2>/dev/null; then
+    warn "gitleaks ${GITLEAKS_VERSION} is not cached and could not be downloaded (offline?)."
+    warn "staged changes were NOT scanned locally. CI and GitHub push protection still run."
+    exit 0
+  fi
+  if ! sha_ok "$part"; then
+    warn "downloaded gitleaks archive failed SHA-256 verification. Commit refused."
+    exit 1
+  fi
+  mv -f -- "$part" "$tarball"
+else
+  if [ -L "$tarball" ] || [ ! -f "$tarball" ]; then
+    warn "unsafe cached gitleaks archive. Commit refused."
+    exit 1
+  fi
+  if ! sha_ok "$tarball"; then
+    warn "cached gitleaks archive failed SHA-256 verification. Commit refused."
+    exit 1
+  fi
+fi
+
+runtime=$(mktemp -d "${cache_dir}/run.XXXXXX")
+chmod 0700 "$runtime"
+archive="${runtime}/${asset}"
+bin="${runtime}/gitleaks"
+report="${runtime}/report.json"
+log="${runtime}/gitleaks.log"
+
+cp -- "$tarball" "$archive"
+if ! sha_ok "$archive"; then
+  warn "gitleaks archive failed SHA-256 verification before extraction. Commit refused."
+  exit 1
+fi
+tar -xzf "$archive" -C "$runtime" gitleaks
+if [ -L "$bin" ] || [ ! -f "$bin" ]; then
+  warn "invalid gitleaks executable after extraction. Commit refused."
+  exit 1
+fi
+chmod 0700 "$bin"
+
+format_findings() {
+  local report_file=$1
+  python3 -I - "$report_file" <<'PY'
+import json
+import re
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        data = json.load(fh)
+except (OSError, ValueError, RecursionError):
+    sys.exit(11)
+
+if not isinstance(data, list):
+    sys.exit(11)
+if not data:
+    sys.exit(10)
+
+clean = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+for item in data:
+    if not isinstance(item, dict):
+        sys.exit(11)
+    rule = item.get("RuleID")
+    file = item.get("File")
+    line = item.get("StartLine")
+    if (
+        not isinstance(rule, str)
+        or not rule
+        or not isinstance(file, str)
+        or isinstance(line, bool)
+        or not isinstance(line, (int, str))
+    ):
+        sys.exit(11)
+    print(
+        f"  RuleID={clean.sub('', rule)} "
+        f"File={clean.sub('', file)} "
+        f"Line={clean.sub('', str(line))}"
+    )
+PY
+}
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+args=(git --pre-commit --staged --redact --no-banner --no-color --report-format json --report-path "$report")
+[ -f "$root/.gitleaks.toml" ] && args+=(--config "$root/.gitleaks.toml")
+
+status=0
+"$bin" "${args[@]}" >"$log" 2>&1 || status=$?
+
+case "$status" in
+  0)
+    exit 0
+    ;;
+  1)
+    if [ -L "$report" ] || [ ! -f "$report" ] || [ ! -s "$report" ]; then
+      warn "gitleaks exited with an error before writing a findings report. Commit refused."
+      grep -aE 'ERR|FTL' "$log" | sed 's/^/  /' >&2 || true
+      exit 1
+    fi
+    warn "gitleaks detected a potential secret in staged changes. Commit refused."
+    if command -v python3 >/dev/null 2>&1; then
+      format_findings "$report" >&2 || warn "could not parse findings report; check staged diff."
+    else
+      warn "install python3 to display RuleID, File, and Line details."
+    fi
+    warn "remove or unstage the secret. For a false positive, add a rule to .gitleaks.toml or mark the line with gitleaks:allow."
+    exit 1
+    ;;
+  *)
+    warn "gitleaks failed unexpectedly (exit ${status}). Commit refused."
+    grep -aE 'ERR|FTL' "$log" | sed 's/^/  /' >&2 || true
+    exit 1
+    ;;
+esac

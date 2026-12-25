@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
   workflow_dispatch:
 
 permissions: {}
@@ -42,9 +44,180 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Check workflow sync and contracts
+      - name: Restore cached uv archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tool-cache/uv
+          key: tool-uv-0.13.5-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install SHA-256 verified uv
+        env:
+          VERSION: "0.13.5"
+          SHA256: "f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f"
+          CACHE_DIR: ${{ runner.temp }}/tool-cache/uv
         run: |
           set -euo pipefail
-          python -I ci/sync_workflows.py --check
-          python -m pip install pytest ruamel.yaml
-          pytest tests/test_ci_contracts.py
+          # shellcheck source=ci/scripts/fetch_release.sh
+          source ci/scripts/fetch_release.sh
+          install_cached_tool "$CACHE_DIR" "uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/${VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" "$SHA256"
+          mkdir -p "$RUNNER_TEMP/uv-unpack" "$RUNNER_TEMP/bin"
+          tar -xzf "$CACHE_DIR/uv.tar.gz" -C "$RUNNER_TEMP/uv-unpack" --strip-components=1
+          mv -f "$RUNNER_TEMP/uv-unpack/uv" "$RUNNER_TEMP/bin/uv"
+          chmod 0755 "$RUNNER_TEMP/bin/uv"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Check workflow sync, lint, and contracts
+        run: |
+          set -euo pipefail
+          uv sync --locked --group dev
+          uv run --locked python -I ci/sync_workflows.py --check
+          uv run --locked ruff check ci/ tests/
+          uv run --locked ruff format --check ci/ tests/
+          uv run --locked pytest -v
+
+  actionlint:
+    name: Workflow lint (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            api.github.com:443 github.com:443 objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            results-receiver.actions.githubusercontent.com:443
+          disable-sudo: true
+          disable-telemetry: true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+        with:
+          version: "1.7.12"
+          fail-on-error: true
+
+  zizmor:
+    name: Workflow security audit (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            api.github.com:443 github.com:443 objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            results-receiver.actions.githubusercontent.com:443
+          disable-sudo: true
+          disable-telemetry: true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        with:
+          version: "1.30.1"
+          persona: pedantic
+          advanced-security: false
+
+  shell:
+    name: Self shell lint
+    uses: ./.github/workflows/reusable-shell-ci.yml
+    permissions:
+      contents: read
+    with:
+      paths: "ci"
+
+  fixture-python:
+    name: Fixture (Python)
+    uses: ./.github/workflows/reusable-python-ci.yml
+    permissions:
+      contents: read
+    with:
+      python-versions: '["3.14"]'
+      sync-command: "uv sync --locked --group dev --directory fixture/python"
+      lint-command: "uv run --locked --directory fixture/python ruff check src/ tests/ && uv run --locked --directory fixture/python ruff format --check src/ tests/"
+      test-command: "uv run --locked --directory fixture/python pytest -v"
+      docker-build: true
+      dockerfile: "fixture/python/Dockerfile"
+      docker-context: "fixture/python"
+      workflow-lint: false
+
+  fixture-go:
+    name: Fixture (Go)
+    uses: ./.github/workflows/reusable-go-ci.yml
+    permissions:
+      contents: read
+    with:
+      go-versions: '["1.24"]'
+      working-directory: "fixture/go"
+      workflow-lint: false
+
+  fixture-tofu:
+    name: Fixture (OpenTofu & OPA)
+    uses: ./.github/workflows/reusable-tofu-ci.yml
+    permissions:
+      contents: read
+    with:
+      directories: "fixture/tofu"
+      policy-directories: "fixture/tofu/policies"
+      test: true
+      tflint: true
+      trivy: true
+
+  security:
+    name: Self security scan
+    uses: ./.github/workflows/reusable-security-ci.yml
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write
+    with:
+      advanced-security: "auto"
+      codeql-languages: "actions,python,go"
+      semgrep: true
+      scorecard: true
+
+  ci-green:
+    name: CI green
+    if: always()
+    needs: [verify-kit, actionlint, zizmor, shell, fixture-python, fixture-go, fixture-tofu, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: results-receiver.actions.githubusercontent.com:443
+          disable-sudo: true
+          disable-telemetry: true
+
+      - name: Verify required jobs passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          bad = [f"{k}={v.get('result')}" for k, v in sorted(needs.items()) if v.get("result") != "success"]
+          if bad:
+              print(f"::error title=ci-green::blocking jobs: {' '.join(bad)}", file=sys.stderr)
+              sys.exit(1)
+          print(f"ci-green: all {len(needs)} jobs succeeded.")
+          PY
