@@ -40,18 +40,18 @@ if [ "${EVENT_NAME-}" = "pull_request" ]; then
   rm -rf "$cfg_dir"
   mkdir -p "$cfg_dir/ignore"
   if [ "$(git cat-file -t "${BASE_SHA}:.gitleaks.toml" 2>/dev/null || true)" = "blob" ]; then
-    git show "${BASE_SHA}:.gitleaks.toml" > "$cfg_dir/gitleaks.toml"
+    git show "${BASE_SHA}:.gitleaks.toml" >"$cfg_dir/gitleaks.toml"
   else
-    printf 'title = "gitleaks defaults"\n\n[extend]\nuseDefault = true\n' > "$cfg_dir/gitleaks.toml"
+    printf 'title = "gitleaks defaults"\n\n[extend]\nuseDefault = true\n' >"$cfg_dir/gitleaks.toml"
   fi
   has_base_ignore=false
   if [ "$(git cat-file -t "${BASE_SHA}:.gitleaksignore" 2>/dev/null || true)" = "blob" ]; then
-    git show "${BASE_SHA}:.gitleaksignore" > "$cfg_dir/ignore/.gitleaksignore"
+    git show "${BASE_SHA}:.gitleaksignore" >"$cfg_dir/ignore/.gitleaksignore"
     has_base_ignore=true
   else
-    : > "$cfg_dir/ignore/.gitleaksignore"
+    : >"$cfg_dir/ignore/.gitleaksignore"
   fi
-  git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- .gitleaks.toml .gitleaksignore || \
+  git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- .gitleaks.toml .gitleaksignore ||
     echo "::warning title=gitleaks::PR modifies .gitleaks.toml/.gitleaksignore; using base commit copy"
   rm -f "$workspace/.gitleaksignore"
   if [ "$has_base_ignore" = "true" ]; then
@@ -64,16 +64,16 @@ elif [ -f "$workspace/.gitleaks.toml" ]; then
 fi
 
 # Canary check: assemble an AWS-shaped key at runtime and assert gitleaks exits 1 on it.
-read -r -a args <<< "$scan_args"
+read -r -a args <<<"$scan_args"
 canary="$(mktemp -d)"
 report_dir="$(mktemp -d)"
 trap 'rm -rf "$canary" "$report_dir"' EXIT
 git init -q "$canary"
-printf 'clean\n' > "$canary/clean.txt"
+printf 'clean\n' >"$canary/clean.txt"
 git -C "$canary" add clean.txt
 git -C "$canary" -c user.email=ci@example.invalid -c user.name=ci commit -q -m clean
 printf 'aws_access_key_id = %s%s\naws_secret_access_key = %s\n' \
-  AKIA IOSFODNN7EXAMPLE 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYzq3x9KpZmQ' > "$canary/planted.txt"
+  AKIA IOSFODNN7EXAMPLE 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYzq3x9KpZmQ' >"$canary/planted.txt"
 git -C "$canary" add planted.txt
 git -C "$canary" -c user.email=ci@example.invalid -c user.name=ci commit -q -m planted
 
@@ -132,8 +132,14 @@ if [ "${UPLOAD_SARIF:-false}" = "true" ]; then
   sarif_args=()
   skip_next=false
   for a in "${args[@]}"; do
-    if [ "$skip_next" = "true" ]; then skip_next=false; continue; fi
-    if [ "$a" = "--exit-code" ]; then skip_next=true; continue; fi
+    if [ "$skip_next" = "true" ]; then
+      skip_next=false
+      continue
+    fi
+    if [ "$a" = "--exit-code" ]; then
+      skip_next=true
+      continue
+    fi
     sarif_args+=("$a")
   done
   gitleaks git "${sarif_args[@]}" --exit-code 0 --report-format sarif --report-path gitleaks.sarif --log-opts="$log_opts" .

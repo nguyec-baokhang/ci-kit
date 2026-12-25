@@ -11,7 +11,7 @@ SHFMT="${SHFMT:-true}"
 SHFMT_ARGS="${SHFMT_ARGS:--i 2 -ci}"
 CHECK_ZSH="${CHECK_ZSH:-true}"
 
-read -r -a pathspecs <<< "$PATHS"
+read -r -a pathspecs <<<"$PATHS"
 sh_scripts=()
 zsh_scripts=()
 
@@ -21,7 +21,7 @@ while IFS= read -r -d '' file; do
     vendor/* | .venv/* | .git/*) continue ;;
   esac
   first_line=""
-  IFS= read -r first_line < "$file" || true
+  IFS= read -r first_line <"$file" || true
   case "$file" in
     *.sh | *.bash)
       sh_scripts+=("$file")
@@ -54,7 +54,7 @@ if [ "${#sh_scripts[@]}" -gt 0 ]; then
   if [ "$SHFMT" = "true" ]; then
     if command -v shfmt >/dev/null 2>&1; then
       echo "=== shfmt (${#sh_scripts[@]} scripts) ==="
-      read -r -a fmt_args <<< "$SHFMT_ARGS"
+      read -r -a fmt_args <<<"$SHFMT_ARGS"
       shfmt -d "${fmt_args[@]}" "${sh_scripts[@]}" || rc=1
     else
       echo "WARN: shfmt not installed; skipping formatting diff" >&2

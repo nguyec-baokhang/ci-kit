@@ -1,21 +1,47 @@
 #!/usr/bin/env bash
-# Secret scan of staged changes before a commit is created (macOS arm64 / x86_64).
+# Pre-commit hook: mandatory staged secret scan (gitleaks) + optional local linting
+# (shellcheck/shfmt, golangci-lint, ruff) on macOS (arm64 / x86_64).
 #
 # Enable once per clone:
 #   git config core.hooksPath .githooks
 #
-# Pins the exact gitleaks version and SHA-256 digests from ci/pins.json
-# (enforced by tests/test_ci_contracts.py). Only the verified tarball is cached
-# in ~/.cache/ci-kit/gitleaks/<version>/; each run re-verifies the SHA-256 and
-# extracts a fresh binary into a private 0700 temp directory.
+# Optional local linting (off by default; runs only when matching files are staged):
+#   git config ci-kit.preCommitLint true          # enable shell + go + python linting
+#   git config ci-kit.preCommitLint shell         # enable shellcheck + shfmt only
+#   git config ci-kit.preCommitLint go            # enable golangci-lint only
+#   git config ci-kit.preCommitLint python        # enable ruff check + format only
+#   CI_KIT_PRECOMMIT_LINT=all git commit ...      # per-commit env override
 #
-# Overrides (for tests): CI_KIT_CACHE_DIR, CI_KIT_GITLEAKS_URL.
+# Pins exact versions and SHA-256 digests from ci/pins.json (enforced by
+# tests/test_ci_contracts.py). Only verified archives/binaries are cached under
+# ~/.cache/ci-kit/<tool>/<version>/; each run re-verifies SHA-256 before executing
+# from a private 0700 temp directory.
+#
+# Overrides (for tests): CI_KIT_CACHE_DIR, CI_KIT_PRECOMMIT_LINT,
+#   CI_KIT_GITLEAKS_URL, CI_KIT_SHELLCHECK_URL, CI_KIT_SHFMT_URL,
+#   CI_KIT_GOLANGCI_LINT_URL, CI_KIT_RUFF_URL.
 set -euo pipefail
 umask 077
 
 GITLEAKS_VERSION="8.30.1"
 GITLEAKS_DARWIN_ARM64_SHA256="b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
 GITLEAKS_DARWIN_X64_SHA256="dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"
+
+SHELLCHECK_VERSION="0.11.0"
+SHELLCHECK_DARWIN_ARM64_SHA256="339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f"
+SHELLCHECK_DARWIN_X64_SHA256="c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51"
+
+SHFMT_VERSION="3.14.1"
+SHFMT_DARWIN_ARM64_SHA256="b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5"
+SHFMT_DARWIN_X64_SHA256="d33eee0da0f92835b3562e9767a05cee7e4eaeef47daa03bfd09da17b4b590a6"
+
+GOLANGCI_LINT_VERSION="2.16.0"
+GOLANGCI_LINT_DARWIN_ARM64_SHA256="8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf"
+GOLANGCI_LINT_DARWIN_X64_SHA256="7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073"
+
+RUFF_VERSION="0.17.8"
+RUFF_DARWIN_ARM64_SHA256="4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b"
+RUFF_DARWIN_X64_SHA256="5e195932481573e33ff329a081bf115d0f6aa551d81375810e6a23dcdedf6fb4"
 
 warn() { echo "pre-commit: $*" >&2; }
 
@@ -24,12 +50,10 @@ arch_name=$(uname -m)
 
 case "${os_name}-${arch_name}" in
   Darwin-arm64)
-    asset="gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz"
-    expected_sha256="$GITLEAKS_DARWIN_ARM64_SHA256"
+    arch_kind="arm64"
     ;;
   Darwin-x86_64)
-    asset="gitleaks_${GITLEAKS_VERSION}_darwin_x64.tar.gz"
-    expected_sha256="$GITLEAKS_DARWIN_X64_SHA256"
+    arch_kind="x64"
     ;;
   *)
     warn "pre-commit hook is currently configured for macOS (arm64/x86_64); skipped on ${os_name} ${arch_name}. CI and push protection still run."
@@ -39,16 +63,17 @@ esac
 
 sha_ok() {
   local file=$1
+  local expected=$2
   local digest
   if command -v shasum >/dev/null 2>&1; then
     digest=$(shasum -a 256 -- "$file" | awk '{print $1}') || return 1
   elif command -v sha256sum >/dev/null 2>&1; then
     digest=$(sha256sum -- "$file" | awk '{print $1}') || return 1
   else
-    warn "neither shasum nor sha256sum found; cannot verify gitleaks archive. Commit refused."
+    warn "neither shasum nor sha256sum found; cannot verify tool archive. Commit refused."
     return 1
   fi
-  [ "$digest" = "$expected_sha256" ]
+  [ "$digest" = "$expected" ]
 }
 
 cache_base="${CI_KIT_CACHE_DIR:-$HOME/.cache/ci-kit}"
@@ -56,67 +81,109 @@ case "$cache_base" in
   /*) ;;
   *) cache_base="$PWD/$cache_base" ;;
 esac
-cache_dir="${cache_base%/}/gitleaks/${GITLEAKS_VERSION}"
-tarball="${cache_dir}/${asset}"
-base_url="${CI_KIT_GITLEAKS_URL:-https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}}"
+cache_base="${cache_base%/}"
 
-mkdir -p -m 0700 "$cache_dir"
-if [ -L "$cache_dir" ] || [ ! -d "$cache_dir" ]; then
-  warn "unsafe gitleaks cache directory (${cache_dir}). Commit refused."
-  exit 1
-fi
-
-runtime=""
-download=""
+tmp_dirs=()
 cleanup() {
-  [ -n "$download" ] && rm -rf -- "$download"
-  [ -n "$runtime" ] && rm -rf -- "$runtime"
+  local d
+  for d in "${tmp_dirs[@]+"${tmp_dirs[@]}"}"; do
+    [ -n "$d" ] && rm -rf -- "$d"
+  done
 }
 trap cleanup EXIT
 
-if [ ! -e "$tarball" ] && [ ! -L "$tarball" ]; then
-  download=$(mktemp -d "${cache_dir}/download.XXXXXX")
-  chmod 0700 "$download"
-  part="${download}/${asset}"
-  if ! curl --disable -sSfL --proto '=https,file' --tlsv1.2 --max-time 120 -o "$part" "${base_url}/${asset}" 2>/dev/null; then
-    warn "gitleaks ${GITLEAKS_VERSION} is not cached and could not be downloaded (offline?)."
-    warn "staged changes were NOT scanned locally. CI and GitHub push protection still run."
-    exit 0
-  fi
-  if ! sha_ok "$part"; then
-    warn "downloaded gitleaks archive failed SHA-256 verification. Commit refused."
-    exit 1
-  fi
-  mv -f -- "$part" "$tarball"
-else
-  if [ -L "$tarball" ] || [ ! -f "$tarball" ]; then
-    warn "unsafe cached gitleaks archive. Commit refused."
-    exit 1
-  fi
-  if ! sha_ok "$tarball"; then
-    warn "cached gitleaks archive failed SHA-256 verification. Commit refused."
-    exit 1
-  fi
-fi
+# Fetch, cache, and SHA-256 verify a release asset into a fresh 0700 runtime dir.
+# Sets VERIFIED_BIN to the extracted/copied executable path.
+# Returns: 0 on success, 2 if offline/uncached (caller may warn & skip), 1 on tamper/error.
+VERIFIED_BIN=""
+prepare_verified_tool() {
+  local tool=$1
+  local version=$2
+  local asset=$3
+  local expected_sha=$4
+  local base_url=$5
+  local format=$6   # tar.gz | raw
+  local bin_name=$7 # executable name inside archive (or target name for raw)
 
-runtime=$(mktemp -d "${cache_dir}/run.XXXXXX")
-chmod 0700 "$runtime"
-archive="${runtime}/${asset}"
-bin="${runtime}/gitleaks"
-report="${runtime}/report.json"
-log="${runtime}/gitleaks.log"
+  VERIFIED_BIN=""
+  local cache_dir="${cache_base}/${tool}/${version}"
+  local cached="${cache_dir}/${asset}"
 
-cp -- "$tarball" "$archive"
-if ! sha_ok "$archive"; then
-  warn "gitleaks archive failed SHA-256 verification before extraction. Commit refused."
-  exit 1
-fi
-tar -xzf "$archive" -C "$runtime" gitleaks
-if [ -L "$bin" ] || [ ! -f "$bin" ]; then
-  warn "invalid gitleaks executable after extraction. Commit refused."
-  exit 1
-fi
-chmod 0700 "$bin"
+  mkdir -m 0700 "$cache_dir"
+  if [ -L "$cache_dir" ] || [ ! -d "$cache_dir" ]; then
+    warn "unsafe ${tool} cache directory (${cache_dir}). Commit refused."
+    return 1
+  fi
+
+  if [ ! -e "$cached" ] && [ ! -L "$cached" ]; then
+    local dl
+    dl=$(mktemp -d "${cache_dir}/download.XXXXXX")
+    chmod 0700 "$dl"
+    tmp_dirs+=("$dl")
+    local part="${dl}/${asset}"
+    if ! curl --disable -sSfL --proto '=https,file' --tlsv1.2 --max-time 120 -o "$part" "${base_url}/${asset}" 2>/dev/null; then
+      warn "${tool} ${version} is not cached and could not be downloaded (offline?)."
+      return 2
+    fi
+    if ! sha_ok "$part" "$expected_sha"; then
+      warn "downloaded ${tool} archive failed SHA-256 verification. Commit refused."
+      return 1
+    fi
+    mv -f -- "$part" "$cached"
+  else
+    if [ -L "$cached" ] || [ ! -f "$cached" ]; then
+      warn "unsafe cached ${tool} archive. Commit refused."
+      return 1
+    fi
+    if ! sha_ok "$cached" "$expected_sha"; then
+      warn "cached ${tool} archive failed SHA-256 verification. Commit refused."
+      return 1
+    fi
+  fi
+
+  local rt
+  rt=$(mktemp -d "${cache_dir}/run.XXXXXX")
+  chmod 0700 "$rt"
+  tmp_dirs+=("$rt")
+
+  local staged="${rt}/${asset}"
+  cp -- "$cached" "$staged"
+  if ! sha_ok "$staged" "$expected_sha"; then
+    warn "${tool} archive failed SHA-256 verification before extraction. Commit refused."
+    return 1
+  fi
+
+  local out_bin="${rt}/${bin_name}"
+  case "$format" in
+    tar.gz)
+      local unpack="${rt}/unpack"
+      mkdir -p -m 0700 "$unpack"
+      tar -xzf "$staged" -C "$unpack"
+      local found
+      found=$(find "$unpack" -type f -name "$bin_name" -print | head -n 1)
+      if [ -z "$found" ] || [ -L "$found" ] || [ ! -f "$found" ]; then
+        warn "invalid ${tool} executable after extraction. Commit refused."
+        return 1
+      fi
+      mv -f -- "$found" "$out_bin"
+      ;;
+    raw)
+      mv -f -- "$staged" "$out_bin"
+      ;;
+    *)
+      warn "unsupported archive format: ${format}"
+      return 1
+      ;;
+  esac
+
+  if [ -L "$out_bin" ] || [ ! -f "$out_bin" ]; then
+    warn "invalid ${tool} executable. Commit refused."
+    return 1
+  fi
+  chmod 0700 "$out_bin"
+  VERIFIED_BIN="$out_bin"
+  return 0
+}
 
 format_findings() {
   local report_file=$1
@@ -161,34 +228,254 @@ PY
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-args=(git --pre-commit --staged --redact --no-banner --no-color --report-format json --report-path "$report")
-[ -f "$root/.gitleaks.toml" ] && args+=(--config "$root/.gitleaks.toml")
 
-status=0
-"$bin" "${args[@]}" >"$log" 2>&1 || status=$?
+# ---------------------------------------------------------------------------
+# 1. Mandatory staged secret scan (gitleaks)
+# ---------------------------------------------------------------------------
+if [ "$arch_kind" = "arm64" ]; then
+  gl_asset="gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz"
+  gl_sha="$GITLEAKS_DARWIN_ARM64_SHA256"
+else
+  gl_asset="gitleaks_${GITLEAKS_VERSION}_darwin_x64.tar.gz"
+  gl_sha="$GITLEAKS_DARWIN_X64_SHA256"
+fi
+gl_url="${CI_KIT_GITLEAKS_URL:-https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}}"
 
-case "$status" in
-  0)
-    exit 0
-    ;;
-  1)
-    if [ -L "$report" ] || [ ! -f "$report" ] || [ ! -s "$report" ]; then
-      warn "gitleaks exited with an error before writing a findings report. Commit refused."
+rc=0
+prepare_verified_tool "gitleaks" "$GITLEAKS_VERSION" "$gl_asset" "$gl_sha" "$gl_url" "tar.gz" "gitleaks" || rc=$?
+if [ "$rc" -eq 1 ]; then
+  exit 1
+elif [ "$rc" -eq 2 ]; then
+  warn "staged changes were NOT scanned locally. CI and GitHub push protection still run."
+else
+  gl_bin="$VERIFIED_BIN"
+  gl_dir=$(dirname "$gl_bin")
+  report="${gl_dir}/report.json"
+  log="${gl_dir}/gitleaks.log"
+
+  args=(git --pre-commit --staged --redact --no-banner --no-color --report-format json --report-path "$report")
+  [ -f "$root/.gitleaks.toml" ] && args+=(--config "$root/.gitleaks.toml")
+
+  status=0
+  "$gl_bin" "${args[@]}" >"$log" 2>&1 || status=$?
+
+  case "$status" in
+    0) ;;
+    1)
+      if [ -L "$report" ] || [ ! -f "$report" ] || [ ! -s "$report" ]; then
+        warn "gitleaks exited with an error before writing a findings report. Commit refused."
+        grep -aE 'ERR|FTL' "$log" | sed 's/^/  /' >&2 || true
+        exit 1
+      fi
+      warn "gitleaks detected a potential secret in staged changes. Commit refused."
+      if command -v python3 >/dev/null 2>&1; then
+        format_findings "$report" >&2 || warn "could not parse findings report; check staged diff."
+      else
+        warn "install python3 to display RuleID, File, and Line details."
+      fi
+      warn "remove or unstage the secret. For a false positive, add a rule to .gitleaks.toml or mark the line with gitleaks:allow."
+      exit 1
+      ;;
+    *)
+      warn "gitleaks failed unexpectedly (exit ${status}). Commit refused."
       grep -aE 'ERR|FTL' "$log" | sed 's/^/  /' >&2 || true
       exit 1
-    fi
-    warn "gitleaks detected a potential secret in staged changes. Commit refused."
-    if command -v python3 >/dev/null 2>&1; then
-      format_findings "$report" >&2 || warn "could not parse findings report; check staged diff."
-    else
-      warn "install python3 to display RuleID, File, and Line details."
-    fi
-    warn "remove or unstage the secret. For a false positive, add a rule to .gitleaks.toml or mark the line with gitleaks:allow."
-    exit 1
+      ;;
+  esac
+fi
+
+# ---------------------------------------------------------------------------
+# 2. Optional local linting (shellcheck + shfmt, golangci-lint, ruff)
+#    Controlled via CI_KIT_PRECOMMIT_LINT or `git config ci-kit.preCommitLint`.
+# ---------------------------------------------------------------------------
+lint_opt="${CI_KIT_PRECOMMIT_LINT:-}"
+if [ -z "$lint_opt" ]; then
+  lint_opt=$(git config --get ci-kit.preCommitLint 2>/dev/null || true)
+fi
+lint_opt=$(printf '%s' "$lint_opt" | tr '[:upper:]' '[:lower:]')
+
+lint_shell=false
+lint_go=false
+lint_py=false
+case "$lint_opt" in
+  "" | false | 0 | off | none) ;;
+  true | 1 | all | on | yes)
+    lint_shell=true
+    lint_go=true
+    lint_py=true
     ;;
   *)
-    warn "gitleaks failed unexpectedly (exit ${status}). Commit refused."
-    grep -aE 'ERR|FTL' "$log" | sed 's/^/  /' >&2 || true
-    exit 1
+    IFS=',' read -r -a lint_tokens <<<"$lint_opt"
+    for tok in "${lint_tokens[@]}"; do
+      case "$tok" in
+        shell) lint_shell=true ;;
+        go) lint_go=true ;;
+        python | py | ruff) lint_py=true ;;
+        all)
+          lint_shell=true
+          lint_go=true
+          lint_py=true
+          ;;
+        *)
+          warn "unknown ci-kit.preCommitLint value '${tok}' (expected: false, true, all, shell, go, python). Commit refused."
+          exit 1
+          ;;
+      esac
+    done
     ;;
 esac
+
+if [ "$lint_shell" = "false" ] && [ "$lint_go" = "false" ] && [ "$lint_py" = "false" ]; then
+  exit 0
+fi
+
+staged_shell=()
+staged_go=()
+staged_py=()
+while IFS= read -r -d '' file; do
+  [ -f "$file" ] || continue
+  case "$file" in
+    vendor/* | .venv/* | .git/*) continue ;;
+  esac
+  case "$file" in
+    *.sh | *.bash)
+      staged_shell+=("$file")
+      continue
+      ;;
+    *.go)
+      staged_go+=("$file")
+      continue
+      ;;
+    *.py | *.pyi)
+      staged_py+=("$file")
+      continue
+      ;;
+  esac
+  first_line=""
+  IFS= read -r first_line <"$file" || true
+  if [[ "$first_line" == "#!"* ]]; then
+    case "$first_line" in
+      *bash* | *"/sh" | *" sh") staged_shell+=("$file") ;;
+    esac
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+lint_failed=0
+
+if [ "$lint_shell" = "true" ] && [ "${#staged_shell[@]}" -gt 0 ]; then
+  if [ "$arch_kind" = "arm64" ]; then
+    sc_asset="shellcheck-v${SHELLCHECK_VERSION}.darwin.aarch64.tar.gz"
+    sc_sha="$SHELLCHECK_DARWIN_ARM64_SHA256"
+    sf_asset="shfmt_v${SHFMT_VERSION}_darwin_arm64"
+    sf_sha="$SHFMT_DARWIN_ARM64_SHA256"
+  else
+    sc_asset="shellcheck-v${SHELLCHECK_VERSION}.darwin.x86_64.tar.gz"
+    sc_sha="$SHELLCHECK_DARWIN_X64_SHA256"
+    sf_asset="shfmt_v${SHFMT_VERSION}_darwin_amd64"
+    sf_sha="$SHFMT_DARWIN_X64_SHA256"
+  fi
+  sc_url="${CI_KIT_SHELLCHECK_URL:-https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}}"
+  sf_url="${CI_KIT_SHFMT_URL:-https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}}"
+
+  rc=0
+  prepare_verified_tool "shellcheck" "$SHELLCHECK_VERSION" "$sc_asset" "$sc_sha" "$sc_url" "tar.gz" "shellcheck" || rc=$?
+  if [ "$rc" -eq 1 ]; then
+    exit 1
+  elif [ "$rc" -eq 0 ]; then
+    if ! "$VERIFIED_BIN" --severity=warning -x "${staged_shell[@]}" >&2; then
+      warn "shellcheck failed on staged shell script(s)."
+      lint_failed=1
+    fi
+  else
+    warn "skipping local shellcheck (offline); CI will still run."
+  fi
+
+  rc=0
+  prepare_verified_tool "shfmt" "$SHFMT_VERSION" "$sf_asset" "$sf_sha" "$sf_url" "raw" "shfmt" || rc=$?
+  if [ "$rc" -eq 1 ]; then
+    exit 1
+  elif [ "$rc" -eq 0 ]; then
+    if ! "$VERIFIED_BIN" -d -i 2 -ci "${staged_shell[@]}" >&2; then
+      warn "shfmt formatting diff detected. Fix with: shfmt -w -i 2 -ci ${staged_shell[*]}"
+      lint_failed=1
+    fi
+  else
+    warn "skipping local shfmt (offline); CI will still run."
+  fi
+fi
+
+if [ "$lint_go" = "true" ] && [ "${#staged_go[@]}" -gt 0 ]; then
+  if [ "$arch_kind" = "arm64" ]; then
+    gc_asset="golangci-lint-${GOLANGCI_LINT_VERSION}-darwin-arm64.tar.gz"
+    gc_sha="$GOLANGCI_LINT_DARWIN_ARM64_SHA256"
+  else
+    gc_asset="golangci-lint-${GOLANGCI_LINT_VERSION}-darwin-amd64.tar.gz"
+    gc_sha="$GOLANGCI_LINT_DARWIN_X64_SHA256"
+  fi
+  gc_url="${CI_KIT_GOLANGCI_LINT_URL:-https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}}"
+
+  rc=0
+  prepare_verified_tool "golangci-lint" "$GOLANGCI_LINT_VERSION" "$gc_asset" "$gc_sha" "$gc_url" "tar.gz" "golangci-lint" || rc=$?
+  if [ "$rc" -eq 1 ]; then
+    exit 1
+  elif [ "$rc" -eq 0 ]; then
+    gc_bin="$VERIFIED_BIN"
+    # Collect unique Go module directories containing staged .go files.
+    go_mods=()
+    for f in "${staged_go[@]}"; do
+      dir=$(dirname "$f")
+      while [ "$dir" != "." ] && [ "$dir" != "/" ] && [ ! -f "$dir/go.mod" ]; do
+        dir=$(dirname "$dir")
+      done
+      [ -f "$dir/go.mod" ] || continue
+      seen=false
+      for m in "${go_mods[@]+"${go_mods[@]}"}"; do
+        [ "$m" = "$dir" ] && seen=true && break
+      done
+      [ "$seen" = "false" ] && go_mods+=("$dir")
+    done
+
+    for mod_dir in "${go_mods[@]+"${go_mods[@]}"}"; do
+      if ! (cd "$mod_dir" && "$gc_bin" run ./...) >&2; then
+        warn "golangci-lint failed in ${mod_dir}."
+        lint_failed=1
+      fi
+    done
+  else
+    warn "skipping local golangci-lint (offline); CI will still run."
+  fi
+fi
+
+if [ "$lint_py" = "true" ] && [ "${#staged_py[@]}" -gt 0 ]; then
+  if [ "$arch_kind" = "arm64" ]; then
+    rf_asset="ruff-aarch64-apple-darwin.tar.gz"
+    rf_sha="$RUFF_DARWIN_ARM64_SHA256"
+  else
+    rf_asset="ruff-x86_64-apple-darwin.tar.gz"
+    rf_sha="$RUFF_DARWIN_X64_SHA256"
+  fi
+  rf_url="${CI_KIT_RUFF_URL:-https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}}"
+
+  rc=0
+  prepare_verified_tool "ruff" "$RUFF_VERSION" "$rf_asset" "$rf_sha" "$rf_url" "tar.gz" "ruff" || rc=$?
+  if [ "$rc" -eq 1 ]; then
+    exit 1
+  elif [ "$rc" -eq 0 ]; then
+    rf_bin="$VERIFIED_BIN"
+    if ! "$rf_bin" check "${staged_py[@]}" >&2; then
+      warn "ruff check failed on staged Python file(s). Fix with: ruff check --fix ${staged_py[*]}"
+      lint_failed=1
+    fi
+    if ! "$rf_bin" format --check "${staged_py[@]}" >&2; then
+      warn "ruff format diff detected. Fix with: ruff format ${staged_py[*]}"
+      lint_failed=1
+    fi
+  else
+    warn "skipping local ruff (offline); CI will still run."
+  fi
+fi
+
+if [ "$lint_failed" -ne 0 ]; then
+  warn "pre-commit linting failed. Commit refused."
+  exit 1
+fi

@@ -281,22 +281,41 @@ def test_pins_json_uses_valid_shas_and_sha256_digests() -> None:
         assert entry["version"].startswith("v"), f"Version must start with 'v' for {name}."
     for name, entry in pins["binaries"].items():
         assert _SHA256_RE.match(entry["sha256"]), f"Invalid SHA-256 for binary {name}."
-    for required_bin in ("uv", "golangci_lint", "tofu", "tflint", "opa", "gitleaks"):
+    for required_bin in (
+        "uv",
+        "ruff",
+        "golangci_lint",
+        "tofu",
+        "tflint",
+        "opa",
+        "gitleaks",
+        "shellcheck",
+        "shfmt",
+        "actionlint",
+        "zizmor",
+    ):
         assert required_bin in pins["binaries"], f"Missing required binary pin: {required_bin}"
 
 
 @pytest.mark.unit
-def test_pre_commit_hook_matches_gitleaks_pins() -> None:
+def test_pre_commit_hook_matches_pinned_tools() -> None:
     hook = REPO_ROOT / ".githooks" / "pre-commit"
     assert hook.is_file(), "Expected .githooks/pre-commit to exist."
     assert hook.stat().st_mode & 0o111, ".githooks/pre-commit must be executable."
 
     pins = json.loads((REPO_ROOT / "ci" / "pins.json").read_text(encoding="utf-8"))
-    gl = pins["binaries"]["gitleaks"]
     text = hook.read_text(encoding="utf-8")
-    assert f'GITLEAKS_VERSION="{gl["version"]}"' in text
-    assert f'GITLEAKS_DARWIN_ARM64_SHA256="{gl["darwin_arm64_sha256"]}"' in text
-    assert f'GITLEAKS_DARWIN_X64_SHA256="{gl["darwin_x64_sha256"]}"' in text
+    for bin_key, prefix in (
+        ("gitleaks", "GITLEAKS"),
+        ("shellcheck", "SHELLCHECK"),
+        ("shfmt", "SHFMT"),
+        ("golangci_lint", "GOLANGCI_LINT"),
+        ("ruff", "RUFF"),
+    ):
+        entry = pins["binaries"][bin_key]
+        assert f'{prefix}_VERSION="{entry["version"]}"' in text
+        assert f'{prefix}_DARWIN_ARM64_SHA256="{entry["darwin_arm64_sha256"]}"' in text
+        assert f'{prefix}_DARWIN_X64_SHA256="{entry["darwin_x64_sha256"]}"' in text
 
 
 @pytest.mark.unit

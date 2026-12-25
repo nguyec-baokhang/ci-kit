@@ -56,14 +56,6 @@
       "ref": "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25",
       "version": "v0.36.0"
     },
-    "actionlint": {
-      "ref": "raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7",
-      "version": "v2.2.0"
-    },
-    "zizmor": {
-      "ref": "zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd",
-      "version": "v0.8.1"
-    },
     "setup_buildx": {
       "ref": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
       "version": "v4.4.1"
@@ -78,9 +70,17 @@
       "version": "0.13.5",
       "sha256": "f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f"
     },
+    "ruff": {
+      "version": "0.17.8",
+      "sha256": "eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5",
+      "darwin_arm64_sha256": "4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b",
+      "darwin_x64_sha256": "5e195932481573e33ff329a081bf115d0f6aa551d81375810e6a23dcdedf6fb4"
+    },
     "golangci_lint": {
       "version": "2.16.0",
-      "sha256": "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758"
+      "sha256": "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758",
+      "darwin_arm64_sha256": "8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf",
+      "darwin_x64_sha256": "7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073"
     },
     "tofu": {
       "version": "1.13.2",
@@ -102,16 +102,26 @@
     },
     "shellcheck": {
       "version": "0.11.0",
-      "sha256": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+      "sha256": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198",
+      "darwin_arm64_sha256": "339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f",
+      "darwin_x64_sha256": "c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51"
     },
     "shfmt": {
       "version": "3.14.1",
-      "sha256": "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+      "sha256": "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf",
+      "darwin_arm64_sha256": "b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5",
+      "darwin_x64_sha256": "d33eee0da0f92835b3562e9767a05cee7e4eaeef47daa03bfd09da17b4b590a6"
+    },
+    "actionlint": {
+      "version": "1.7.12",
+      "sha256": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+    },
+    "zizmor": {
+      "version": "1.30.1",
+      "sha256": "e65324f4430c2717591937edcec90ccbefaf14c174f8ec9415e03ca875b46e1a"
     }
   },
   "versions": {
-    "actionlint": "1.7.12",
-    "zizmor": "1.30.1",
     "semgrep": "1.183.0",
     "govulncheck": "v1.1.4"
   }

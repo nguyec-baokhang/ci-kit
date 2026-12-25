@@ -351,18 +351,48 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run actionlint
-        uses: {{ACTION:actionlint}}
+      - name: Restore cached actionlint tarball
+        uses: {{ACTION:cache}}
         with:
-          version: "{{VER:actionlint}}"
-          fail-on-error: true
+          path: ${{ runner.temp }}/tool-cache/actionlint
+          key: tool-actionlint-{{BIN_VER:actionlint}}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Restore cached zizmor tarball
+        uses: {{ACTION:cache}}
+        with:
+          path: ${{ runner.temp }}/tool-cache/zizmor
+          key: tool-zizmor-{{BIN_VER:zizmor}}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install SHA-256 verified actionlint and zizmor
+        env:
+          AL_VERSION: "{{BIN_VER:actionlint}}"
+          AL_SHA256: "{{BIN_SHA:actionlint}}"
+          ZM_VERSION: "{{BIN_VER:zizmor}}"
+          ZM_SHA256: "{{BIN_SHA:zizmor}}"
+          CACHE_DIR: ${{ runner.temp }}/tool-cache
+        run: |
+{{INDENT_10:FETCH_RELEASE}}
+          mkdir -p "$RUNNER_TEMP/actionlint-unpack" "$RUNNER_TEMP/zizmor-unpack" "$RUNNER_TEMP/bin"
+          install_cached_tool "$CACHE_DIR/actionlint" "actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${AL_VERSION}/actionlint_${AL_VERSION}_linux_amd64.tar.gz" "$AL_SHA256"
+          tar -xzf "$CACHE_DIR/actionlint/actionlint.tar.gz" -C "$RUNNER_TEMP/actionlint-unpack"
+          al_bin="$(find "$RUNNER_TEMP/actionlint-unpack" -type f -name actionlint -print -quit)"
+          mv -f "$al_bin" "$RUNNER_TEMP/bin/actionlint"
+          chmod 0755 "$RUNNER_TEMP/bin/actionlint"
+          install_cached_tool "$CACHE_DIR/zizmor" "zizmor.tar.gz" "https://github.com/zizmorcore/zizmor/releases/download/v${ZM_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" "$ZM_SHA256"
+          tar -xzf "$CACHE_DIR/zizmor/zizmor.tar.gz" -C "$RUNNER_TEMP/zizmor-unpack"
+          zm_bin="$(find "$RUNNER_TEMP/zizmor-unpack" -type f -name zizmor -print -quit)"
+          mv -f "$zm_bin" "$RUNNER_TEMP/bin/zizmor"
+          chmod 0755 "$RUNNER_TEMP/bin/zizmor"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Run actionlint
+        run: actionlint
 
       - name: Run zizmor
-        uses: {{ACTION:zizmor}}
-        with:
-          version: "{{VER:zizmor}}"
-          persona: ${{ inputs.zizmor-persona }}
-          advanced-security: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PERSONA: ${{ inputs.zizmor-persona }}
+        run: zizmor --persona "$PERSONA" .
 
   ci-green:
     name: CI green

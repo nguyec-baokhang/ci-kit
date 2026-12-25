@@ -47,12 +47,12 @@ case "${EVENT:-}" in
     elif [[ "${REF:-}" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       if [ "$TRUSTED_ONLY" = "true" ]; then
         verdict=unknown
-        if [ -n "${DEFAULT_BRANCH:-}" ] \
-          && [ -n "${GITHUB_WORKSPACE:-}" ] \
-          && [ -n "${GITHUB_SHA:-}" ] \
-          && git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet "refs/remotes/origin/${DEFAULT_BRANCH}^{commit}" >/dev/null 2>&1 \
-          && git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet "${GITHUB_SHA}^{commit}" >/dev/null 2>&1 \
-          && [ "$(git -C "$GITHUB_WORKSPACE" rev-parse --is-shallow-repository 2>/dev/null)" = "false" ]; then
+        if [ -n "${DEFAULT_BRANCH:-}" ] &&
+          [ -n "${GITHUB_WORKSPACE:-}" ] &&
+          [ -n "${GITHUB_SHA:-}" ] &&
+          git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet "refs/remotes/origin/${DEFAULT_BRANCH}^{commit}" >/dev/null 2>&1 &&
+          git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet "${GITHUB_SHA}^{commit}" >/dev/null 2>&1 &&
+          [ "$(git -C "$GITHUB_WORKSPACE" rev-parse --is-shallow-repository 2>/dev/null)" = "false" ]; then
           rc=0
           git -C "$GITHUB_WORKSPACE" merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/${DEFAULT_BRANCH}" >/dev/null 2>&1 || rc=$?
           case "$rc" in
