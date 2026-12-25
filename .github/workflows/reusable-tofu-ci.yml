@@ -1282,10 +1282,7 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
-      # Required to mint a short-lived GitHub OIDC JWT for Doppler secretless auth
-      # (trusted non-PR refs only; isolated from PR/fork jobs). Callers must grant
-      # id-token: write statically even when plan: false.
-      id-token: write
+      id-token: write  # mint GitHub OIDC JWT for Doppler secretless auth on trusted non-PR refs
     steps:
       - name: Validate egress policy input
         timeout-minutes: 1

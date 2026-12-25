@@ -213,10 +213,7 @@ jobs:
     uses: ./.github/workflows/reusable-tofu-ci.yml
     permissions:
       contents: read
-      # GitHub validates reusable-workflow permissions statically at startup:
-      # reusable-tofu-ci.yml's `plan` job declares id-token: write (for Doppler OIDC),
-      # so this caller must grant it even when `plan: false` / on PRs.
-      id-token: write
+      id-token: write  # required statically by reusable-tofu-ci.yml plan job (Doppler OIDC) even when plan: false
     with:
       directories: "fixture/tofu"
       policy-directories: "fixture/tofu/policies"
@@ -229,9 +226,7 @@ jobs:
     uses: ./.github/workflows/reusable-security-ci.yml
     permissions:
       contents: read
-      # Required by reusable-security-ci.yml's `scorecard` job (OpenSSF Scorecard OIDC
-      # publishing on default-branch runs) and validated statically on PRs even when skipped.
-      id-token: write
+      id-token: write  # required statically by reusable-security-ci.yml scorecard job (OIDC) even when skipped on PRs
       security-events: write
     with:
       advanced-security: "auto"
