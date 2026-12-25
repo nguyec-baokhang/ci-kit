@@ -157,7 +157,7 @@ prepare_verified_tool() {
   case "$format" in
     tar.gz)
       local unpack="${rt}/unpack"
-      mkdir -p -m 0700 "$unpack"
+      mkdir -m 0700 "$unpack"
       tar -xzf "$staged" -C "$unpack"
       local found
       found=$(find "$unpack" -type f -name "$bin_name" -print | head -n 1)
