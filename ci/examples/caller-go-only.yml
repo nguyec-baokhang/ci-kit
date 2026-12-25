@@ -1,0 +1,63 @@
+# Example caller for a Go repository calling ci-kit's reusable Go and Security workflows.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    uses: nguyec-baokhang/ci-kit/.github/workflows/reusable-go-ci.yml@<40-char-commit-sha> # v1.0.0
+    permissions:
+      contents: read
+    with:
+      go-versions: '["1.24"]'
+      coverage-threshold: "80"
+      vulncheck: true
+
+  security:
+    uses: nguyec-baokhang/ci-kit/.github/workflows/reusable-security-ci.yml@<40-char-commit-sha> # v1.0.0
+    permissions:
+      contents: read
+      id-token: write  # required statically by reusable-security-ci.yml scorecard job (OIDC) even when skipped on PRs
+      security-events: write  # upload SARIF results (CodeQL, gitleaks, Semgrep, Scorecard) to GitHub Code Scanning
+    with:
+      advanced-security: "auto"
+      codeql-languages: "actions,go"
+      uv-audit: false
+      semgrep: true
+      scorecard: true
+
+  ci-green:
+    name: CI green
+    if: always()
+    needs: [go, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: results-receiver.actions.githubusercontent.com:443
+          disable-sudo: true
+          disable-telemetry: true
+
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || { echo "a needed job finished as: $r"; exit 1; }
+          done

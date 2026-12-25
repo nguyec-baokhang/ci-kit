@@ -1,0 +1,128 @@
+{
+  "actions": {
+    "harden_runner": {
+      "ref": "step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c",
+      "version": "v2.23.0"
+    },
+    "checkout": {
+      "ref": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "version": "v7.0.1"
+    },
+    "cache": {
+      "ref": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "version": "v6.1.0"
+    },
+    "setup_python": {
+      "ref": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+      "version": "v7.1.0"
+    },
+    "setup_go": {
+      "ref": "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+      "version": "v7.1.0"
+    },
+    "upload_artifact": {
+      "ref": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "version": "v7.0.2"
+    },
+    "download_artifact": {
+      "ref": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "version": "v8.0.2"
+    },
+    "dependency_review": {
+      "ref": "actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294",
+      "version": "v5.0.0"
+    },
+    "codeql_init": {
+      "ref": "github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370",
+      "version": "v4.39.1"
+    },
+    "codeql_analyze": {
+      "ref": "github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370",
+      "version": "v4.39.1"
+    },
+    "codeql_upload_sarif": {
+      "ref": "github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370",
+      "version": "v4.39.1"
+    },
+    "scorecard": {
+      "ref": "ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5",
+      "version": "v2.6.0"
+    },
+    "doppler_secrets": {
+      "ref": "dopplerhq/secrets-fetch-action@b2b4eeeab4991d60546bcba16f46a189eda9e764",
+      "version": "v2.0.1"
+    },
+    "trivy": {
+      "ref": "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25",
+      "version": "v0.36.0"
+    },
+    "setup_buildx": {
+      "ref": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
+      "version": "v4.4.1"
+    },
+    "build_push": {
+      "ref": "docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc",
+      "version": "v7.4.0"
+    }
+  },
+  "binaries": {
+    "uv": {
+      "version": "0.13.5",
+      "sha256": "f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f"
+    },
+    "ruff": {
+      "version": "0.17.8",
+      "sha256": "eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5",
+      "darwin_arm64_sha256": "4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b",
+      "darwin_x64_sha256": "5e195932481573e33ff329a081bf115d0f6aa551d81375810e6a23dcdedf6fb4"
+    },
+    "golangci_lint": {
+      "version": "2.16.0",
+      "sha256": "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758",
+      "darwin_arm64_sha256": "8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf",
+      "darwin_x64_sha256": "7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073"
+    },
+    "tofu": {
+      "version": "1.13.2",
+      "sha256": "723bebb0df8411daff1e5fc3862e28ff5581fe5634087f4c29a9aa41d78208b5"
+    },
+    "tflint": {
+      "version": "0.65.0",
+      "sha256": "d4c545ed2e29d6338604b586f34f544f380f70f243aa72f7b484713835eaec61"
+    },
+    "opa": {
+      "version": "1.22.0",
+      "sha256": "791790254c598a942eb140959bcec9a47f844535a632fd01d11d870ba2a47047"
+    },
+    "gitleaks": {
+      "version": "8.30.1",
+      "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+      "darwin_arm64_sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
+      "darwin_x64_sha256": "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"
+    },
+    "shellcheck": {
+      "version": "0.11.0",
+      "sha256": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198",
+      "darwin_arm64_sha256": "339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f",
+      "darwin_x64_sha256": "c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51"
+    },
+    "shfmt": {
+      "version": "3.14.1",
+      "sha256": "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf",
+      "darwin_arm64_sha256": "b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5",
+      "darwin_x64_sha256": "d33eee0da0f92835b3562e9767a05cee7e4eaeef47daa03bfd09da17b4b590a6"
+    },
+    "actionlint": {
+      "version": "1.7.12",
+      "sha256": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+    },
+    "zizmor": {
+      "version": "1.30.1",
+      "sha256": "e65324f4430c2717591937edcec90ccbefaf14c174f8ec9415e03ca875b46e1a"
+    }
+  },
+  "versions": {
+    "semgrep": "1.183.0",
+    "govulncheck": "v1.1.4"
+  }
+}

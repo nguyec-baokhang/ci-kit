@@ -1,0 +1,27 @@
+[project]
+name = "ci-kit"
+version = "0.1.0"
+description = "Hardened, SHA-pinned reusable GitHub Actions CI/CD toolkit."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0,<10.0.0",
+  "ruamel.yaml>=0.18.0,<1.0.0",
+  "ruff>=0.11.0,<1.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "unit: fast offline unit and contract tests",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
