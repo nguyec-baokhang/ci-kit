@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # required statically by reusable-security-ci.yml scorecard job (OIDC) even when skipped on PRs
-      security-events: write
+      security-events: write  # upload SARIF results (CodeQL, gitleaks, Semgrep, Scorecard) to GitHub Code Scanning
     with:
       advanced-security: "auto"
       codeql-languages: "actions,go"

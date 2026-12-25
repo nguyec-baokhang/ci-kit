@@ -424,7 +424,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      security-events: write
+      security-events: write  # upload scanner SARIF artifacts to GitHub Code Scanning (isolated zero-checkout job)
     steps:
       - name: Harden runner
         uses: {{ACTION:harden_runner}}
@@ -470,7 +470,7 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
-      security-events: write
+      security-events: write  # upload CodeQL SARIF analysis results to GitHub Code Scanning
     steps:
       - name: Harden runner
         uses: {{ACTION:harden_runner}}
@@ -532,7 +532,7 @@ jobs:
     permissions:
       contents: read
       id-token: write  # mint OIDC token for ossf/scorecard-action signed results on default-branch runs
-      security-events: write
+      security-events: write  # upload OpenSSF Scorecard SARIF results to GitHub Code Scanning
     steps:
       - name: Harden runner
         uses: {{ACTION:harden_runner}}

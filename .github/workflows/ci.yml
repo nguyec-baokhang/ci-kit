@@ -177,7 +177,7 @@ jobs:
 
   shell:
     name: Self shell lint
-    uses: ./.github/workflows/reusable-shell-ci.yml
+    uses: ./.github/workflows/reusable-shell-ci.yml  # zizmor: ignore[self-repository] — actionlint v1.7.12 requires ./ to type-check local reusable workflow inputs
     permissions:
       contents: read
     with:
@@ -185,7 +185,7 @@ jobs:
 
   fixture-python:
     name: Fixture (Python)
-    uses: ./.github/workflows/reusable-python-ci.yml
+    uses: ./.github/workflows/reusable-python-ci.yml  # zizmor: ignore[self-repository] — actionlint v1.7.12 requires ./ to type-check local reusable workflow inputs
     permissions:
       contents: read
     with:
@@ -200,7 +200,7 @@ jobs:
 
   fixture-go:
     name: Fixture (Go)
-    uses: ./.github/workflows/reusable-go-ci.yml
+    uses: ./.github/workflows/reusable-go-ci.yml  # zizmor: ignore[self-repository] — actionlint v1.7.12 requires ./ to type-check local reusable workflow inputs
     permissions:
       contents: read
     with:
@@ -210,7 +210,7 @@ jobs:
 
   fixture-tofu:
     name: Fixture (OpenTofu & OPA)
-    uses: ./.github/workflows/reusable-tofu-ci.yml
+    uses: ./.github/workflows/reusable-tofu-ci.yml  # zizmor: ignore[self-repository] — actionlint v1.7.12 requires ./ to type-check local reusable workflow inputs
     permissions:
       contents: read
       id-token: write  # required statically by reusable-tofu-ci.yml plan job (Doppler OIDC) even when plan: false
@@ -223,11 +223,11 @@ jobs:
 
   security:
     name: Self security scan
-    uses: ./.github/workflows/reusable-security-ci.yml
+    uses: ./.github/workflows/reusable-security-ci.yml  # zizmor: ignore[self-repository] — actionlint v1.7.12 requires ./ to type-check local reusable workflow inputs
     permissions:
       contents: read
       id-token: write  # required statically by reusable-security-ci.yml scorecard job (OIDC) even when skipped on PRs
-      security-events: write
+      security-events: write  # upload SARIF results (CodeQL, gitleaks, Semgrep, Scorecard) to GitHub Code Scanning
     with:
       advanced-security: "auto"
       codeql-languages: "actions,python,go"
