@@ -531,6 +531,9 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
+      # Required by ossf/scorecard-action to publish signed OpenSSF Scorecard results
+      # via OIDC (default-branch non-PR runs only). Callers must grant id-token: write
+      # statically even when scorecard: false or on PRs where this job is skipped.
       id-token: write
       security-events: write
     steps:

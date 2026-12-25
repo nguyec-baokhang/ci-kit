@@ -29,6 +29,8 @@ jobs:
     uses: nguyec-baokhang/ci-kit/.github/workflows/reusable-security-ci.yml@<40-char-commit-sha> # v1.0.0
     permissions:
       contents: read
+      # Required statically by reusable-security-ci.yml's `scorecard` job (OpenSSF
+      # Scorecard OIDC publishing on default-branch runs) even when skipped on PRs.
       id-token: write
       security-events: write
     with:
