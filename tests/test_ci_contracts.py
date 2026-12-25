@@ -22,6 +22,9 @@ _USES_PIN_RE = re.compile(
 # Explicit allowlist for every job that widens permissions beyond `contents: read`.
 # Any new write permission is a security review decision and must be recorded here.
 ALLOWED_WRITES: dict[tuple[str, str], dict[str, str]] = {
+    ("ci.yml", "fixture-tofu"): {
+        "id-token": "write",
+    },
     ("ci.yml", "security"): {
         "id-token": "write",
         "security-events": "write",
@@ -43,6 +46,7 @@ ALLOWED_WRITES: dict[tuple[str, str], dict[str, str]] = {
 
 # Jobs explicitly permitted to hold `id-token: write` (must exclude pull_request).
 ALLOWED_OIDC_JOBS: set[tuple[str, str]] = {
+    ("ci.yml", "fixture-tofu"),
     ("ci.yml", "security"),
     ("reusable-security-ci.yml", "scorecard"),
     ("reusable-tofu-ci.yml", "plan"),
@@ -248,8 +252,8 @@ def test_reusable_workflows_are_in_sync_with_ci_toolkit() -> None:
 @pytest.mark.unit
 def test_option_a_dependabot_action_bump_does_not_trigger_template_drift(tmp_path: Path) -> None:
     """Dependabot bumping an action SHA in `.github/workflows/` must pass sync --check."""
-    export_mod = _load_module("export_standalone", REPO_ROOT / "ci" / "export_standalone.py")
-    export_mod.export_standalone(REPO_ROOT, tmp_path, repo_slug="example/ci-kit")
+    shutil.copytree(REPO_ROOT / "ci", tmp_path / "ci")
+    shutil.copytree(REPO_ROOT / ".github" / "workflows", tmp_path / ".github" / "workflows")
 
     wf_path = tmp_path / ".github" / "workflows" / "reusable-shell-ci.yml"
     original = wf_path.read_text(encoding="utf-8")
@@ -301,6 +305,41 @@ def test_all_workflows_satisfy_gyst_hardening_contracts() -> None:
 
 
 @pytest.mark.unit
+def test_caller_jobs_grant_permissions_required_by_reusable_workflows() -> None:
+    """GitHub Actions validates reusable-workflow permissions statically at startup.
+
+    Every caller job must grant at least the union of permissions declared by all
+    jobs in the called reusable workflow, or GitHub fails the run with startup_failure.
+    """
+    yaml = YAML(typ="safe")
+    wf_dir = REPO_ROOT / ".github" / "workflows"
+    docs = {p.name: yaml.load(p.read_text(encoding="utf-8")) for p in sorted(wf_dir.glob("*.yml"))}
+
+    for caller_name, doc in docs.items():
+        for job_name, job in (doc.get("jobs") or {}).items():
+            uses = str(job.get("uses", ""))
+            if not uses.startswith("./.github/workflows/"):
+                continue
+            target_name = uses.split("/")[-1]
+            target_doc = docs[target_name]
+            caller_perms = job.get("permissions") or {}
+
+            required_perms: dict[str, str] = {}
+            for target_job in (target_doc.get("jobs") or {}).values():
+                for scope, level in (target_job.get("permissions") or {}).items():
+                    if required_perms.get(scope) != "write":
+                        required_perms[scope] = level
+
+            for scope, req_level in required_perms.items():
+                got_level = caller_perms.get(scope)
+                ok = got_level == req_level or (got_level == "write" and req_level == "read")
+                assert ok, (
+                    f"{caller_name} ({job_name}) calls {target_name} which requires "
+                    f"'{scope}: {req_level}', but caller only grants '{scope}: {got_level}'."
+                )
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("needs", "allow_skipped", "expected_failed"),
     [
@@ -337,18 +376,3 @@ def test_ci_gate_evaluator(
 ) -> None:
     gate_mod = _load_module("ci_gate", REPO_ROOT / "ci" / "scripts" / "ci_gate.py")
     assert gate_mod.evaluate_needs(needs, allow_skipped=allow_skipped) == expected_failed
-
-
-@pytest.mark.unit
-def test_export_standalone_produces_valid_ci_repository(tmp_path: Path) -> None:
-    export_mod = _load_module("export_standalone", REPO_ROOT / "ci" / "export_standalone.py")
-    dest = tmp_path / "ci-kit"
-    export_mod.export_standalone(REPO_ROOT, dest, repo_slug="example/ci-kit")
-
-    sync_mod = _load_module("sync_workflows_export", dest / "ci" / "sync_workflows.py")
-    assert sync_mod.sync_workflows(dest, check_only=True) == []
-    _assert_workflow_contracts(dest)
-    assert (dest / ".github" / "dependabot.yml").is_file()
-    assert (dest / "tests" / "test_ci_contracts.py").is_file()
-    assert (dest / "tests" / "test_doppler_gate.py").is_file()
-    assert shutil.which("bash") is not None

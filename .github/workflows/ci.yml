@@ -172,6 +172,7 @@ jobs:
     uses: ./.github/workflows/reusable-tofu-ci.yml
     permissions:
       contents: read
+      id-token: write  # required statically by reusable-tofu-ci.yml's plan job even when plan: false
     with:
       directories: "fixture/tofu"
       policy-directories: "fixture/tofu/policies"

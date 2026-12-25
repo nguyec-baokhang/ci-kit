@@ -20,6 +20,7 @@ jobs:
     uses: your-org/ci-kit/.github/workflows/reusable-tofu-ci.yml@<40-char-commit-sha> # v1.0.0
     permissions:
       contents: read
+      id-token: write  # required statically by reusable-tofu-ci.yml's plan job even when plan: false
     with:
       directories: "infra/stacks/00-foundation"
       policy-directories: "infra/policies"
@@ -45,6 +46,7 @@ jobs:
     uses: your-org/ci-kit/.github/workflows/reusable-security-ci.yml@<40-char-commit-sha> # v1.0.0
     permissions:
       contents: read
+      id-token: write  # required statically by reusable-security-ci.yml's scorecard job even when scorecard: false
       security-events: write
     with:
       advanced-security: "auto"
