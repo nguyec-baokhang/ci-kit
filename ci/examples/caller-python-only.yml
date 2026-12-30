@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   python:
-    uses: your-org/ci-kit/.github/workflows/reusable-python-ci.yml@<40-char-commit-sha> # v1.0.0
+    uses: nguyec-baokhang/ci-kit/.github/workflows/reusable-python-ci.yml@<40-char-commit-sha> # v1.0.0
     permissions:
       contents: read
     with:
@@ -25,9 +25,10 @@ jobs:
       docker-build: false
 
   security:
-    uses: your-org/ci-kit/.github/workflows/reusable-security-ci.yml@<40-char-commit-sha> # v1.0.0
+    uses: nguyec-baokhang/ci-kit/.github/workflows/reusable-security-ci.yml@<40-char-commit-sha> # v1.0.0
     permissions:
       contents: read
+      id-token: write  # required statically by reusable-security-ci.yml's scorecard job even when scorecard: false
       security-events: write
     with:
       advanced-security: "auto"
