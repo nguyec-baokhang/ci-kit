@@ -24,7 +24,7 @@ Therefore, shared shell/Python primitives (`runner_guard.sh`, `fetch_release.sh`
 - `templates/` — workflow templates compiled into `.github/workflows/reusable-*.yml` (`reusable-python-ci.yml`, `reusable-go-ci.yml`, `reusable-tofu-ci.yml`, `reusable-shell-ci.yml`, `reusable-security-ci.yml`).
 - `sync_workflows.py` — `--write` regenerates `.github/workflows/reusable-*.yml`; `--check` fails CI on drift; `--absorb-action-pins` syncs Dependabot bumps into `pins.json`.
 - `export_standalone.py` — exports `ci/`, reusable workflows, `.github/actions/`, `dependabot.yml`, and contract tests into a standalone repository.
-- `examples/` — copy-paste caller workflows (`caller-python-only.yml`, `caller-go-only.yml`, `caller-fullstack-iac.yml`).
+- `examples/` — copy-paste caller workflows (`caller-python-only.yml`, `caller-go-only.yml`, `caller-fullstack-iac.yml`) and consumer `dependabot.yml`.
 - `fixture/` (at repo root) — minimal Python, Go, and OpenTofu/OPA projects exercised end-to-end by `.github/workflows/ci.yml` on every PR.
 
 ## Hardening Layers Included
